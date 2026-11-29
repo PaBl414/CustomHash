@@ -85,6 +85,41 @@ fn frozen_vectors_use_the_real_binary_and_utf8_stdout() {
 }
 
 #[test]
+fn release_1_0_0_text_vectors_match_across_sources() {
+    let directory = TestDirectory::new("release-vectors");
+    let path = directory.0.join("input.txt");
+    for (text, fingerprint) in [
+        (
+            "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",
+            "SqCRKUJ-u-UNLgNzdyIWGXkyydasiuNr",
+        ),
+        ("Zażółć gęślą jaźń 🧗", "L9JBU9t3NMVEs7IoDWsQukoFvafMwgCL"),
+        ("a\0b\r\n", "OPPFYkDlIIFUjodlU-c8z7CcbgmaXDfB"),
+    ] {
+        let expected = format!("{fingerprint}\n");
+        check_output(
+            pipe(&["hash", "--format=url", "--stdin"], text.as_bytes()),
+            0,
+            &expected,
+        );
+        std::fs::write(&path, text.as_bytes()).unwrap();
+        let output = Command::new(BIN)
+            .args(["hash", "--format=url", "--file"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        check_output(output, 0, &expected);
+        if !text.contains('\0') {
+            check_output(
+                invoke(&["hash", "--format=url", "--text", text]),
+                0,
+                &expected,
+            );
+        }
+    }
+}
+
+#[test]
 fn source_arguments_preserve_native_paths_and_leading_hyphens() {
     let directory = TestDirectory::new("paths");
     let path = directory.0.join("zażółć with spaces.txt");
@@ -244,5 +279,5 @@ fn help_and_version_are_standalone_forms() {
         assert!(help.contains("Usage:"));
         assert!(help.contains("32"));
     }
-    check_output(invoke(&["--version"]), 0, "CustomHash 1.0.0 (mnu32)\n");
+    check_output(invoke(&["--version"]), 0, "CustomHash 1.1.0 (mnu32)\n");
 }

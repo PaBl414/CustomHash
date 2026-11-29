@@ -16,7 +16,7 @@ Run `target\release\CustomHash.exe` on Windows or `target/release/CustomHash` on
 
 ```text
 CustomHash --version
-CustomHash 1.0.0 (mnu32)
+CustomHash 1.1.0 (mnu32)
 
 CustomHash hash --format url --text abc
 UZqtidrNY6qKUvgSxvkHcoWSvL4s6_Wq
@@ -44,6 +44,6 @@ The exit codes are 0 for success, 1 for a verification mismatch, 2 for invalid a
 
 Import `customhash`. Use `hash_text` for a complete string or `TextHasher::update` and `finalize` for streaming. `Config::default()` selects Han with an empty context. `Config::new(format, context)` validates custom settings.
 
-Run `cargo test --locked` to check compatibility vectors and CLI behavior. Run `cargo bench --bench throughput --locked` to measure throughput.
+Run `cargo test --locked` to check compatibility vectors and CLI behavior. Run `cargo bench --bench throughput --locked` to measure throughput. The [1.1.0 analysis report](docs/analysis/report.md) contains reproducible diffusion data, compatibility checks and the performance comparison with 1.0.0.
 
 The algorithm is experimental. Its cryptographic resistance remains unverified. See the [complete algorithm specification](ALGORITHM.md) and [security scope](SECURITY.md).

@@ -7,28 +7,32 @@ const Y: [u8; 8] = [0x80, 0x8d, 0xa1, 0xb4, 0xc7, 0xda, 0xe2, 0xf9];
 
 const fn multiply(mut left: u8, mut right: u8) -> u8 {
     let mut product = 0;
-    while right != 0 {
-        if right & 1 != 0 {
-            product ^= left;
-        }
-        left = (left << 1) ^ if left & 0x80 != 0 { 0x1d } else { 0 };
+    let mut step = 0;
+    while step < 8 {
+        product ^= left & 0_u8.wrapping_sub(right & 1);
+        left = double(left);
         right >>= 1;
+        step += 1;
     }
     product
 }
 
+const fn double(value: u8) -> u8 {
+    (value << 1) ^ (0x1d & 0_u8.wrapping_sub(value >> 7))
+}
+
 const fn inverse(value: u8) -> u8 {
-    let mut power = value;
-    let mut exponent = 254;
-    let mut result = 1;
-    while exponent != 0 {
-        if exponent & 1 != 0 {
-            result = multiply(result, power);
-        }
-        power = multiply(power, power);
-        exponent >>= 1;
-    }
-    result
+    let p2 = multiply(value, value);
+    let p3 = multiply(p2, value);
+    let p6 = multiply(p3, p3);
+    let p12 = multiply(p6, p6);
+    let p15 = multiply(p12, p3);
+    let p30 = multiply(p15, p15);
+    let p60 = multiply(p30, p30);
+    let p120 = multiply(p60, p60);
+    let p240 = multiply(p120, p120);
+    let p252 = multiply(p240, p12);
+    multiply(p252, p2)
 }
 
 const fn substitute(value: u8) -> u8 {
@@ -63,6 +67,7 @@ const fn round_constants() -> [State; ROUNDS] {
     result
 }
 
+#[cfg(test)]
 const fn contribution_table() -> [[u64; 256]; 8] {
     let matrix = matrix();
     let mut result = [[0; 256]; 8];
@@ -86,6 +91,7 @@ const fn contribution_table() -> [[u64; 256]; 8] {
 }
 
 static CONSTANTS: [State; ROUNDS] = round_constants();
+#[cfg(test)]
 static TABLE: [[u64; 256]; 8] = contribution_table();
 
 fn mix_pair(first: u8, second: u8) -> (u8, u8) {
@@ -93,7 +99,8 @@ fn mix_pair(first: u8, second: u8) -> (u8, u8) {
     (x, second ^ x.rotate_left(5))
 }
 
-fn round(state: &mut State, index: usize, constants: &State) {
+#[cfg(test)]
+fn table_round(state: &mut State, index: usize, constants: &State) {
     let mut mixed = [[0; 16]; 8];
     for column in 0..16 {
         let mut combined = 0;
@@ -107,6 +114,10 @@ fn round(state: &mut State, index: usize, constants: &State) {
         }
     }
 
+    mix_pairs(state, mixed, index);
+}
+
+fn mix_pairs(state: &mut State, mixed: State, index: usize) {
     let parity = index % 2;
     for (destination, source) in state.iter_mut().zip(mixed) {
         for first in (parity..16).step_by(2) {
@@ -116,6 +127,59 @@ fn round(state: &mut State, index: usize, constants: &State) {
     }
 }
 
+// Each mask contains one byte per destination row. Its bytes are all ones
+// where the corresponding public matrix coefficient has the selected bit.
+const fn column_masks() -> [[u64; 8]; 8] {
+    let coefficients = matrix();
+    let mut masks = [[0; 8]; 8];
+    let mut source = 0;
+    while source < 8 {
+        let mut bit = 0;
+        while bit < 8 {
+            let mut rows = [0; 8];
+            let mut row = 0;
+            while row < 8 {
+                rows[row] = 0_u8.wrapping_sub((coefficients[row][source] >> bit) & 1);
+                row += 1;
+            }
+            masks[source][bit] = u64::from_le_bytes(rows);
+            bit += 1;
+        }
+        source += 1;
+    }
+    masks
+}
+
+static COLUMN_MASKS: [[u64; 8]; 8] = column_masks();
+
+fn column_contribution(mut value: u8, masks: &[u64; 8]) -> u64 {
+    let mut contribution = 0;
+    for &mask in masks {
+        let repeated = u64::from(value) * 0x0101_0101_0101_0101;
+        contribution ^= repeated & mask;
+        value = double(value);
+    }
+    contribution
+}
+
+fn round(state: &mut State, index: usize, constants: &State) {
+    let substituted: State = std::array::from_fn(|row| {
+        std::array::from_fn(|column| substitute(state[row][column] ^ constants[row][column]))
+    });
+    let mut mixed = [[0; 16]; 8];
+    for column in 0..16 {
+        let mut combined = 0;
+        for (row, (shift, masks)) in SHIFT.into_iter().zip(&COLUMN_MASKS).enumerate() {
+            let source_column = (column + shift) % 16;
+            combined ^= column_contribution(substituted[row][source_column], masks);
+        }
+        for (row, byte) in mixed.iter_mut().zip(combined.to_le_bytes()) {
+            row[column] = byte;
+        }
+    }
+    mix_pairs(state, mixed, index);
+}
+
 pub(crate) fn permute(state: &mut State) {
     for (index, constants) in CONSTANTS.iter().enumerate() {
         round(state, index, constants);
@@ -123,11 +187,14 @@ pub(crate) fn permute(state: &mut State) {
 }
 
 #[cfg(test)]
+mod analysis;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     // Multiply polynomials first, then reduce the complete product.
-    fn polynomial_product(left: u8, right: u8) -> u8 {
+    pub(super) fn polynomial_product(left: u8, right: u8) -> u8 {
         let mut product = 0;
         for bit in 0..8 {
             if right & (1 << bit) != 0 {
@@ -142,7 +209,7 @@ mod tests {
         product as u8
     }
 
-    fn reference_inverse(value: u8) -> u8 {
+    pub(super) fn reference_inverse(value: u8) -> u8 {
         (1..=255)
             .find(|&candidate| polynomial_product(value, candidate) == 1)
             .unwrap_or(0)
@@ -196,7 +263,16 @@ mod tests {
     }
 
     #[test]
-    fn table_matches_polynomial_products_and_substitution_is_bijective() {
+    fn field_and_column_operations_match_reference() {
+        for left in 0..=u8::MAX {
+            for right in 0..=u8::MAX {
+                assert_eq!(
+                    multiply(left, right),
+                    polynomial_product(left, right),
+                    "{left:#04x} * {right:#04x}"
+                );
+            }
+        }
         let mut seen = [false; 256];
         for byte in 0..=255 {
             let substituted = reference_substitute(byte);
@@ -210,6 +286,10 @@ mod tests {
                     polynomial_product(reference_inverse(value ^ Y[column]), substituted)
                 });
                 assert_eq!(table[usize::from(byte)].to_le_bytes(), expected);
+                assert_eq!(
+                    column_contribution(substituted, &COLUMN_MASKS[column]).to_le_bytes(),
+                    expected
+                );
             }
         }
     }
@@ -217,12 +297,22 @@ mod tests {
     #[test]
     fn every_round_matches_reference() {
         let increasing = std::array::from_fn(|r| std::array::from_fn(|c| (16 * r + c) as u8));
-        for mut fast in [[[0; 16]; 8], increasing] {
+        for (sample, mut fast) in [[[0; 16]; 8], increasing]
+            .into_iter()
+            .chain(analysis::seed_states())
+            .enumerate()
+        {
             let mut reference = fast;
+            let mut table = fast;
             for (index, constants) in CONSTANTS.iter().enumerate() {
                 round(&mut fast, index, constants);
                 reference = reference_round(reference, index);
-                assert_eq!(fast, reference, "round {index}");
+                table_round(&mut table, index, constants);
+                assert_eq!(fast, reference, "sample {sample}, round {index}");
+                assert_eq!(
+                    fast, table,
+                    "table baseline, sample {sample}, round {index}"
+                );
             }
         }
     }

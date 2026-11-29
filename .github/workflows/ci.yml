@@ -27,3 +27,12 @@ jobs:
         with:
           toolchain: 1.85.0
       - run: cargo +1.85.0 check --locked --all-targets
+
+
+  diffusion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release --locked --lib diffusion_full -- --ignored --nocapture
+      - run: cmp docs/analysis/diffusion-mnu32.csv target/analysis/diffusion-mnu32.csv

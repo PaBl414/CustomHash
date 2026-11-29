@@ -1,6 +1,6 @@
 # mnu32 algorithm specification
 
-This document specifies the complete mnu32 algorithm shipped in CustomHash 1.0.0. The historical implementation called this configuration MNU32-v2 with std and exact selected. The algorithm name and application version are display metadata. The frame defined below is the sole input to the permutation. All indexing is zero-based. A byte has eight bits. The algorithm is deterministic.
+This document specifies the complete mnu32 algorithm shipped in CustomHash 1.0.0 and 1.1.0. The historical implementation called this configuration MNU32-v2 with std and exact selected. The algorithm name and application version are display metadata. The frame defined below is the sole input to the permutation. All indexing is zero-based. A byte has eight bits. The algorithm is deterministic.
 
 ## Text and byte framing
 
